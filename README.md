@@ -14,6 +14,9 @@ GATv2 network — benchmarked honestly against Random Forest, because on this
 dataset the graph doesn't always win, and pretending otherwise is the easy
 way to be wrong.
 
+The story in short: [Random Forest beat my graph neural network, and fixing my bug made it
+worse](writeup/random-forest-beat-my-gatv2.md).
+
 ## Results (test set: time steps 35-49, seed 0)
 
 All three neural models run with `--epochs 800` and early stopping
