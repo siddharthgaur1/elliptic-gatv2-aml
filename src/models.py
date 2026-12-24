@@ -1,7 +1,7 @@
-"""GATv2 / GCN / MLP node classifiers sharing the same 2-class output head."""
+"""GATv2 / GCN / GraphSAGE / MLP node classifiers sharing the same 2-class output head."""
 import torch.nn.functional as F
 from torch import nn
-from torch_geometric.nn import GATv2Conv, GCNConv
+from torch_geometric.nn import GATv2Conv, GCNConv, SAGEConv
 
 
 class GATv2Net(nn.Module):
@@ -34,13 +34,15 @@ class GATv2Net(nn.Module):
 
 
 class GCNNet(nn.Module):
+    conv = GCNConv
+
     def __init__(self, in_channels, hidden=64, num_layers=2, dropout=0.3):
         super().__init__()
         self.dropout = dropout
         self.convs = nn.ModuleList()
-        self.convs.append(GCNConv(in_channels, hidden))
+        self.convs.append(self.conv(in_channels, hidden))
         for _ in range(num_layers - 1):
-            self.convs.append(GCNConv(hidden, hidden))
+            self.convs.append(self.conv(hidden, hidden))
         self.out = nn.Linear(hidden, 2)
 
     def forward(self, x, edge_index, **kwargs):
@@ -50,6 +52,12 @@ class GCNNet(nn.Module):
                 x = F.relu(x)
                 x = F.dropout(x, p=self.dropout, training=self.training)
         return self.out(x)
+
+
+class SAGENet(GCNNet):
+    """GraphSAGE (mean): a node's own features get weights of their own, apart from its neighbours'."""
+
+    conv = SAGEConv
 
 
 class MLPNet(nn.Module):
@@ -77,6 +85,8 @@ def build_model(name, in_channels, **kwargs):
         return GATv2Net(in_channels, **kwargs)
     if name == "gcn":
         return GCNNet(in_channels, **kwargs)
+    if name == "sage":
+        return SAGENet(in_channels, **kwargs)
     if name == "mlp":
         return MLPNet(in_channels, **kwargs)
     raise ValueError(f"unknown model {name}")

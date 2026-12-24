@@ -21,9 +21,8 @@ F1 hides how different these models are to use. On seed 0, the forest raised 766
 right. GATv2 raised 6,550 and 882 were right. It found 127 more illicit transactions and charged
 5,657 extra false alarms for them. An analyst can work through the first queue, not the second.
 
-Both graph models fail this way, and both lose to a plain MLP on the same features. So the edges did
-not just fail to help. Passing messages along them made things worse. My reading is that the illicit
-signal spreads to innocent neighbours, and whole neighbourhoods get flagged.
+Both graph models fail this way, and both lose to a plain MLP on the same features. My reading is that
+the illicit signal spreads to innocent neighbours, and whole neighbourhoods get flagged.
 
 Part of the explanation is the data. Of the 165 features, 72 already summarise each transaction's
 neighbours, so the forest gets some of the graph for free. Only some, though: those 72 columns carry
@@ -57,18 +56,43 @@ train/test split exactly, and retrained everything:
 The forest does not use the validation set. Its small change comes from a different scikit-learn
 version. The neural models fell sharply, and the ranking stayed the same.
 
+## Then I gave the graph models a fairer chance
+
+I had written that more training would not help. That was wrong too. I stopped a run after 15 epochs
+without progress. With 100, the MLP and GCN clearly improved. I also tried GraphSAGE:
+
+| Illicit F1 (4 seeds) | Stop after 15 | Stop after 100 |
+|---|---|---|
+| Random Forest | **0.813** | |
+| GraphSAGE | 0.445 | 0.521 |
+| MLP, no edges | 0.448 | 0.507 |
+| GCN | 0.234 | 0.353 |
+
+GATv2 itself barely moved. It is slow, so I ran two seeds for at most 300 epochs: 0.234 and 0.248,
+against 0.231 and 0.196 before.
+
+GraphSAGE keeps a node's own features apart from its neighbours' instead of averaging them together.
+At the same patience, it scored nearly twice as high as GCN. Randomly dropping edges or sampling
+neighbours changed little.
+
+So part of the gap was undertraining, and part was my choice of GATv2. The conclusion held
+anyway: the best graph model only matched the MLP that never sees an edge, and the forest stayed far
+ahead of both.
+
 ## What I would tell myself at the start
 
 1. **Run the boring baseline first.** The forest trains in seconds. Without it, I might have reported
    GATv2's 88% recall as a success.
 2. **Test the assumption, not only the logic.** My split was correct code on the wrong column.
 3. **Look at alerts, not only F1.** "One alert in seven is real" is something a fraud team can judge.
-4. **Publish the correction.** The old numbers were better for my model. They were also wrong.
+4. **Let the runs go on longer than looks necessary.** Fifteen quiet epochs looked like the end. It was
+   not.
+5. **Publish the correction.** The old numbers were better for my model. They were also wrong.
 
 ## What this does not show
 
-This is one data set, four seeds and no large hyperparameter search. Neighbour sampling, edge dropout
-or a minimum number of epochs might close some of the gap, and I have not tested them. No model here
+This is one data set, four seeds and no large hyperparameter search. A different learning rate or a
+deeper network might close more of the gap, and I have not tested them. No model here
 copes well after time step 43, when a dark market shut down and the pattern of illicit activity
 changed. It is not evidence that graph networks lose to trees in general.
 

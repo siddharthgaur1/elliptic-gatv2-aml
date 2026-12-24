@@ -25,6 +25,10 @@ label encoding"). Early stopping ends every run: GATv2 at epoch 24 (best 9),
 GCN at 25 (best 10), MLP at 96 (best 81). No model is stopped by the epoch
 budget.
 
+**Patience 15 turned out to be too short.** The neural models score higher with
+more patience, GATv2 only slightly, and none comes near Random Forest. See
+["Does more training or a different graph model help?"](#does-more-training-or-a-different-graph-model-help).
+
 | Model | Illicit-P | Illicit-R | Illicit-F1 | Macro-F1 |
 |---|---|---|---|---|
 | **Random Forest** | 0.9856 | 0.6971 | **0.8167** | 0.9029 |
@@ -85,7 +89,7 @@ ahead on seeds 1-3 and on the mean. Read them as tied.
 On three of four seeds GATv2's validation illicit-F1 peaked at epoch 2 or 9
 and patience 15 ended the run by epoch 24. On seed 2 it kept improving until
 epoch 127 and ran 142 epochs (~37 min), and its test illicit-F1 (0.2201) was
-no better than the short runs. Longer training did not help. Under the old,
+no better than the short runs. Under the old,
 non-temporal validation slice, the seed-2 graph runs were the ones that
 stopped early. A fifth seed from the earlier round was killed when the
 machine ran out of memory and is not included.
@@ -112,9 +116,9 @@ are not where most of RF's edge comes from", not as proof in either
 direction. Impurity importance is biased toward high-cardinality features,
 and the aggregates are correlated with the local features they summarize.
 
-The GNNs here (GATv2, GCN) underperform even the plain MLP baseline, which
-means the message passing is actively hurting, not just failing to help.
-Both fail the same way: **they over-flag.** Their recall is the highest of
+GATv2 and GCN underperform even the plain MLP baseline. The edges are not the
+problem as such: GraphSAGE uses the same ones and matches the MLP (next
+section). GATv2 and GCN fail the same way: **they over-flag.** Their recall is the highest of
 any model here, above Random Forest's, and their precision is the lowest.
 
 The confusion matrices (`results/metrics.json`, seed 0):
@@ -128,32 +132,61 @@ The confusion matrices (`results/metrics.json`, seed 0):
 
 GATv2 flags 8.6× as many transactions as Random Forest to find 127 more true
 illicit ones, at a cost of 5,657 extra false positives; GCN is worse still.
-Message passing spreads the illicit signal *outward* onto the licit
-neighbors of illicit nodes, so the models condemn whole neighborhoods. An
+A likely reason is that message passing spreads the illicit signal *outward*
+onto the licit neighbors of illicit nodes, so the models condemn whole
+neighborhoods. An
 earlier version of this section, written against the old validation slice,
 said GCN failed the opposite way (diluted signal, low recall). On the
 current run that is no longer true: both graph models over-propagate.
 
-The shared root cause is the class imbalance — illicit nodes are ~2% of the
-graph — combined with early stopping on a later time window, which picks
-checkpoints from the first 10 epochs, before the models have learned to be
-selective.
+Stopping early makes it worse. On most seeds the checkpoint comes from the
+first 10 epochs, before the model has learned to be selective: with more
+patience, GCN's precision doubles.
 
 For an AML use case the gap is concrete: GATv2 produces 6,550 alerts to catch
 882 real cases, roughly 1-in-7 alert precision, against Random Forest's
 nearly 99-in-100. That is the difference between a queue an analyst can work
 and one they cannot.
 
-A deeper hyperparameter search, an edge-dropout/graph-sampling scheme, or
-GraphSAGE-style neighbor sampling might close some of this gap, but on the
-run actually committed here, feature-only Random Forest is the honest state
-of the art for this task.
+### Does more training or a different graph model help?
 
-**The gap is not undertraining.** On seed 2, GATv2's validation score kept
-improving until epoch 127, and the run reached 0.2201 test illicit-F1, the
-same range as the seeds that stopped by epoch 24. An earlier check under the
-old validation slice (150 epochs, lr=0.005, patience 25) also found no gain
-from longer training. The budget is not what holds GATv2 back.
+Yes, both, and Random Forest still wins clearly. Mean ± std of the test
+illicit-F1 over seeds 0–3:
+
+| Model | Patience 15 (as above) | Patience 100 |
+|---|---|---|
+| **Random Forest** (no epochs) | **0.813 ± 0.005** | |
+| MLP (features only) | 0.448 ± 0.037 | 0.507 ± 0.076 |
+| GraphSAGE | 0.445 ± 0.043 | 0.521 ± 0.022 |
+| GraphSAGE, half the edges dropped | 0.432 ± 0.126 | 0.524 ± 0.032 |
+| GraphSAGE, 1 sampled neighbor | 0.429 ± 0.123 | not run |
+| GCN | 0.234 ± 0.011 | 0.353 ± 0.020 |
+| GCN, half the edges dropped | 0.231 ± 0.014 | not run |
+| GCN, 1 sampled neighbor | 0.221 ± 0.013 | not run |
+| GATv2 | 0.213 ± 0.016 | 0.241 (2 seeds, 300 epochs at most) |
+| GATv2, half the edges dropped | 0.217 ± 0.009 | not run |
+
+- **An earlier version of this README said the gap was not undertraining. That
+  was wrong.** It rested on one long GATv2 seed and a check on the old
+  validation slice. With patience 100, GCN's best epoch moves from 4–10 to
+  170–488 and its F1 rises by half.
+- **The type of graph model matters most.** GCN mixes a node's own features with
+  its neighbors' into one average. GraphSAGE gives the node's own features
+  separate weights, and nearly doubles GCN's score at the same patience.
+- **Dropping edges or sampling neighbors did not help** beyond seed noise.
+- **The graph still adds nothing measurable.** The best graph model and the
+  MLP, which never sees an edge, are level: their ranges overlap.
+
+GATv2's long runs are only a partial answer. An epoch takes about 17 seconds on
+two CPU cores, so they cover seeds 0 and 1 and stop at 300 epochs. They scored
+0.234 and 0.248, against 0.231 and 0.196 for the same seeds before. Seed 0 was
+still improving near the limit, so more training might add a little.
+
+The edges are only dropped or sampled during training; validation and test use
+the full graph. No setting here was tuned further, and learning rate, depth and
+width were left alone. Every run is in `results/variants/`, with precision,
+recall and each seed of the 4-seed ones in
+[`table.md`](results/variants/table.md).
 
 ### Per-time-step robustness
 
@@ -197,9 +230,9 @@ See "Reproduce" below — `pip install -r requirements.txt`, then
 
 `scripts/inspect_data.py` confirms the label encoding and temporal split
 empirically before anything trains. `src/data.py` builds the PyG data object
-and the val/test split; `src/models.py` defines GATv2/GCN/MLP; `src/train.py`
-runs the shared training loop (fixed seed, class-weighted loss) for all
-three neural models, while `src/baselines.py` fits the Random Forest;
+and the val/test split; `src/models.py` defines GATv2/GCN/GraphSAGE/MLP;
+`src/train.py` runs the shared training loop (fixed seed, class-weighted loss)
+for all neural models, while `src/baselines.py` fits the Random Forest;
 `src/evaluate.py` computes the shared metrics (precision/recall/F1, per-
 time-step breakdown) for all four; `src/explain.py` generates the attention
 figures from the committed GATv2 checkpoint. `scripts/run_all.py` wires all
@@ -208,10 +241,11 @@ of this into one command and writes everything under `results/`.
 ## Repository layout
 
 ```
-src/        data loading, models (GATv2/GCN/MLP), training harness, RF
+src/        data loading, models (GATv2/GCN/GraphSAGE/MLP), training harness, RF
             baseline, evaluation utilities, attention explainability
 scripts/    inspect_data.py (run first, drives label/split decisions below),
-            run_all.py (trains all 4 models, writes results/)
+            run_all.py (trains the 4 main models, writes results/),
+            run_graph_variants.py (GraphSAGE, edge dropout, more patience)
 app/        Streamlit demo — inspect any test-set node, its 1-hop
             neighborhood, GATv2 attention overlay, GATv2 vs RF comparison
 results/    committed metrics.json, table.md, per-model run logs, trained
@@ -228,9 +262,10 @@ results/    committed metrics.json, table.md, per-model run logs, trained
 - **Four seeds, and early stopping picks very early checkpoints** —
   `results/seeds/table.md` reports mean ± std over seeds 0–3 (see "Seed
   variance"), and the ranking holds on every seed. GCN's best validation epoch
-  is 10 or earlier on all four seeds, GATv2's on three. A minimum-epoch floor or a
-  different validation window might change the graph-model numbers; neither
-  is tested here.
+  is 10 or earlier on all four seeds, GATv2's on three. The headline tables,
+  figures and demo still use these runs; the longer ones are reported
+  [separately](#does-more-training-or-a-different-graph-model-help). A different
+  validation window is not tested.
 - **GATv2 underperforming here is dataset-specific**, not a general claim
   about GNNs vs. tree ensembles — see "What the graph does and doesn't buy
   you" above for why this dataset's features already encode local graph
@@ -331,12 +366,14 @@ results above were retrained after the fix; see "Results" for what moved.
   (used by `src/explain.py`).
 - **GCN** — `GCNConv` baseline, isolates the value of attention vs. plain
   neighborhood averaging.
+- **GraphSAGE** (mean) — like GCN, but a node's own features get their own
+  weights. Only in the comparison of longer training and other graph models.
 - **MLP** — same 165 node features, no edges at all — isolates how much
   signal lives in the features alone.
 - **Random Forest** (scikit-learn) — the honest non-graph yardstick,
   `class_weight="balanced"`.
 
-All four share the same temporal train/val/test split and the same
+All of them share the same temporal train/val/test split and the same
 evaluation code (`src/evaluate.py`). Class imbalance is handled with
 inverse-frequency class-weighted cross-entropy for the neural models and
 `class_weight="balanced"` for RF; no model is tuned on accuracy.
@@ -359,7 +396,11 @@ python -m scripts.run_all --epochs 800 --seed 0
 # 3. Attention inspection figures (uses the committed GATv2 weights)
 python -m src.explain
 
-# 4. Streamlit demo (loads committed trained models, does not retrain)
+# 4. Longer training, GraphSAGE and edge sampling (many hours on CPU; skips
+#    runs that are already in results/variants/)
+python -m scripts.run_graph_variants
+
+# 5. Streamlit demo (loads committed trained models, does not retrain)
 streamlit run app/app.py
 ```
 
@@ -373,7 +414,7 @@ per the reproduce steps above — no API key or GPU required.
 ## CI
 
 `.github/workflows/ci.yml` runs `ruff check` and a 2-epoch smoke test of
-all three neural models on every push/PR, so a broken training loop or
+every neural model on every push/PR, so a broken training loop or
 import fails fast without needing a GPU runner.
 
 ## Dataset
