@@ -1,4 +1,4 @@
-"""Shared training harness for GATv2 / GCN / MLP node classifiers.
+"""Shared training harness for GATv2 / GCN / GraphSAGE / MLP node classifiers.
 
 Class-weighted cross-entropy (weight inversely proportional to class
 frequency in the fit set), Adam + weight decay, early stopping on
@@ -35,6 +35,23 @@ def class_weights(y, mask):
     return torch.tensor([w_licit, w_illicit], dtype=torch.float)
 
 
+def sample_edges(edge_index, drop_edge=0.0, fanout=None):
+    """The edges for one training step, drawn afresh each time.
+
+    drop_edge removes each edge with this probability (DropEdge). fanout then keeps at most this
+    many random incoming edges per node (GraphSAGE's neighbour sampling, on the full batch).
+    """
+    if drop_edge:
+        edge_index = edge_index[:, torch.rand(edge_index.size(1)) >= drop_edge]
+    if fanout is not None:
+        edge_index = edge_index[:, torch.randperm(edge_index.size(1))]
+        target, order = torch.sort(edge_index[1], stable=True)
+        position = torch.arange(target.numel())
+        first = torch.searchsorted(target, target)  # where this node's edges begin
+        edge_index = edge_index[:, order[position - first < fanout]]
+    return edge_index
+
+
 @torch.no_grad()
 def evaluate(model, data, mask):
     model.eval()
@@ -59,6 +76,8 @@ def train_model(
     out_dir="results",
     data_root="data/elliptic",
     verbose=True,
+    drop_edge=0.0,
+    fanout=None,
 ):
     set_seed(seed)
     _dataset, data = load_data(root=data_root, seed=seed)
@@ -77,7 +96,7 @@ def train_model(
     for epoch in range(1, epochs + 1):
         model.train()
         optimizer.zero_grad()
-        logits = model(data.x, data.edge_index)
+        logits = model(data.x, sample_edges(data.edge_index, drop_edge, fanout))
         loss = F.cross_entropy(logits[data.fit_mask], data.y[data.fit_mask], weight=weights)
         loss.backward()
         optimizer.step()
@@ -124,6 +143,8 @@ def train_model(
             "weight_decay": weight_decay,
             "patience": patience,
             "hidden": hidden,
+            **({"drop_edge": drop_edge} if drop_edge else {}),
+            **({"fanout": fanout} if fanout is not None else {}),
         },
         "best_epoch": best_epoch,
         "best_val_illicit_f1": best_val_f1,
@@ -144,7 +165,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", default="gatv2", choices=["gatv2", "gcn", "mlp"])
+    parser.add_argument("--model", default="gatv2", choices=["gatv2", "gcn", "sage", "mlp"])
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()

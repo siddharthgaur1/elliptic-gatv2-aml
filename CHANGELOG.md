@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+Longer training and other graph models (2026-12-24, issue #3):
+
+- Added GraphSAGE, edge dropout and neighbor sampling, and `scripts/run_graph_variants.py`, which compares them and longer training on the same split and seeds.
+- **Corrected**: the README said the gap to Random Forest was not undertraining. It partly is: with patience 100 instead of 15, mean illicit-F1 goes from 0.234 to 0.353 for GCN and from 0.448 to 0.507 for the MLP. GraphSAGE reaches 0.521. GATv2 gains little (0.241 over two seeds, 300 epochs at most). Random Forest stays far ahead at 0.813.
+- Edge dropout and neighbor sampling did not help beyond seed noise.
+
 Baseline tests (2026-12-24):
 
 - Added `tests/test_baselines.py`: the Random Forest trains on the fit and validation nodes only, is scored on the test nodes only, and saves what it returns.

@@ -33,3 +33,4 @@ jobs:
           python -m src.train --model mlp --epochs 2
           python -m src.train --model gcn --epochs 2
           python -m src.train --model gatv2 --epochs 2
+          python -m src.train --model sage --epochs 2
