@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+Baseline tests (2026-12-24):
+
+- Added `tests/test_baselines.py`: the Random Forest trains on the fit and validation nodes only, is scored on the test nodes only, and saves what it returns.
+
 Validation-split fix and retrain (2026-09-29):
 
 - **Fixed**: the early-stopping validation slice sorted training nodes on `data.x[:, 0]`, assumed to be a standardized time step. PyG drops the time-step column; `x[:, 0]` is an anonymised feature (corr -0.026 with time), so validation was not temporal. The real time step is now read from the raw CSV into `data.time_step` (alignment asserted against PyG's masks); validation = steps 29-34.
